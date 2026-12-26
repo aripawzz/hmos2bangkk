@@ -1,0 +1,121 @@
+{
+  "name": "GPU: Mesa freedreno (Adreno 619) for OpenGL ES",
+  "default": true,
+  "requires": [
+    "10-display"
+  ],
+  "description": "Mesa 26.1 (freedreno on kgsl) for Adreno 619 (SM6375): render_service runs on OpenGL ES (GpuApitype=0) with UCHE cache stability fixes and zero black-box artifacts, while Turnip Vulkan ICD is kept available for Gallery thumbnails/compute. System libEGL.so is patched to drop unsupported EGL_KHR_partial_update.",
+  "hook": "hook.py",
+  "vendor_files": [
+    {
+      "src": "files/lib64/chipsetsdk/libEGL_impl.so",
+      "dst": "lib64/chipsetsdk/libEGL_impl.so",
+      "mode": "0644",
+      "replace_symlink": true
+    },
+    {
+      "src": "files/lib64/chipsetsdk/libGLESv1_impl.so",
+      "dst": "lib64/chipsetsdk/libGLESv1_impl.so",
+      "mode": "0644",
+      "replace_symlink": true
+    },
+    {
+      "src": "files/lib64/chipsetsdk/libGLESv2_impl.so",
+      "dst": "lib64/chipsetsdk/libGLESv2_impl.so",
+      "mode": "0644",
+      "replace_symlink": true
+    },
+    {
+      "src": "files/lib64/chipsetsdk/libGLESv3_impl.so",
+      "dst": "lib64/chipsetsdk/libGLESv3_impl.so",
+      "mode": "0644",
+      "replace_symlink": true
+    },
+    {
+      "src": "files/lib64/chipsetsdk/libgallium-26.1.0-devel.so",
+      "dst": "lib64/chipsetsdk/libgallium-26.1.0-devel.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/chipsetsdk/libOpenCL_impl.so",
+      "dst": "lib64/chipsetsdk/libOpenCL_impl.so",
+      "mode": "0644",
+      "replace_symlink": true
+    },
+    {
+      "src": "files/etc/param/sweet_gpu.para",
+      "dst": "etc/param/sweet_gpu.para",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/chipsetsdk/libvulkan_freedreno.so",
+      "dst": "lib64/chipsetsdk/libvulkan_freedreno.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/vulkan/icd.d/freedreno_icd.json",
+      "dst": "etc/vulkan/icd.d/freedreno_icd.json",
+      "mode": "0644"
+    }
+  ],
+  "vendor_remove": [
+    "etc/vulkan/icd.d/vulkan_driver_v200.json",
+    "lib64/chipsetsdk/vulkan.hvgr_v200.so",
+    "lib64/chipsetsdk/libbishenggpucompiler_v200.so.15"
+  ],
+  "vendor_symlinks": [
+    {
+      "dst": "lib64/chipsetsdk/libhvgr_v200.so",
+      "target": "libOpenCL_impl.so"
+    }
+  ],
+  "bangkk_blobs": [
+    {
+      "from": "firmware/a630_sqe.fw",
+      "to": "firmware/a630_sqe.fw"
+    },
+    {
+      "from": "firmware/a619_gmu.bin",
+      "to": "firmware/a619_gmu.bin"
+    }
+  ],
+  "ueventd": [
+    "# hmos2sweet: Adreno 618 (kgsl) + ion for Mesa freedreno",
+    "/dev/kgsl-3d0 0666 0 1003",
+    "/dev/ion 0666 0 1003"
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "pre-init",
+        "cmds": [
+          "mount none /vendor/etc/sweet/libEGL.so /system/lib64/libEGL.so bind"
+        ]
+      },
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "setparam persist.sys.graphic.GpuApitype 0",
+          "mkdir /data/vendor/mesa_cache 1777 root root",
+          "chmod 1777 /data/vendor/mesa_cache",
+          "chmod 0666 /dev/kgsl-3d0",
+          "chmod 0666 /dev/ion"
+        ]
+      },
+      {
+        "name": "param:persist.sys.graphic.GpuApitype=1",
+        "condition": "persist.sys.graphic.GpuApitype=1",
+        "cmds": [
+          "setparam persist.sys.graphic.GpuApitype 0"
+        ]
+      },
+      {
+        "name": "param:persist.sys.graphic.GpuApitype=2",
+        "condition": "persist.sys.graphic.GpuApitype=2",
+        "cmds": [
+          "setparam persist.sys.graphic.GpuApitype 0"
+        ]
+      }
+    ]
+  }
+}

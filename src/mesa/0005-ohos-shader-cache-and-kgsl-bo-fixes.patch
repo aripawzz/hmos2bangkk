@@ -1,0 +1,66 @@
+diff --git a/src/freedreno/drm/kgsl/kgsl_bo.c b/src/freedreno/drm/kgsl/kgsl_bo.c
+index d424002..e523ccd 100644
+--- a/src/freedreno/drm/kgsl/kgsl_bo.c
++++ b/src/freedreno/drm/kgsl/kgsl_bo.c
+@@ -23,7 +23,7 @@ kgsl_bo_offset(struct fd_bo *bo, uint64_t *offset)
+ {
+     /* from tu_kgsl.c - offset for mmap needs to be */
+     /* the returned alloc id shifted over 12 */
+-    *offset = bo->handle << 12;
++    *offset = (uint64_t)bo->handle << 12;
+     return 0;
+ }
+ 
+@@ -181,6 +181,8 @@ kgsl_bo_from_dmabuf(struct fd_device *dev, int fd)
+     }
+ 
+     bo = fd_bo_from_handle(dev, req.id, 0);
++    if (!bo)
++        return NULL;
+ 
+     struct kgsl_bo *kgsl_bo = to_kgsl_bo(bo);
+     kgsl_bo->bo_type = KGSL_BO_IMPORT;
+diff --git a/src/util/disk_cache_os.c b/src/util/disk_cache_os.c
+index f31c8dc..96d8e92 100644
+--- a/src/util/disk_cache_os.c
++++ b/src/util/disk_cache_os.c
+@@ -940,16 +940,33 @@ disk_cache_generate_cache_dir(void *mem_ctx, const char *gpu_name,
+    if (!path) {
+       const char *home = os_get_option("HOME");
+ 
+-      if (home) {
++      if (home && home[0] != '\0' && !(home[0] == '/' && home[1] == '\0')) {
+          path = concatenate_and_mkdir(mem_ctx, home, ".cache", mkdir);
+-         if (!path)
+-            return NULL;
++         if (path)
++            path = concatenate_and_mkdir(mem_ctx, path, cache_dir_name, mkdir);
++      }
++   }
+ 
+-         path = concatenate_and_mkdir(mem_ctx, path, cache_dir_name, mkdir);
+-         if (!path)
+-            return NULL;
++#ifdef HAVE_OHOS_PLATFORM
++   if (!path) {
++      static const char *const ohos_bases[] = {
++         "/data/storage/el2/base/cache",
++         "/data/vendor/mesa_cache",
++         "/dev/shm/mesa_cache",
++      };
++      char uid_dir[32];
++      snprintf(uid_dir, sizeof(uid_dir), "u%u", (unsigned)getuid());
++      for (unsigned i = 0; i < ARRAY_SIZE(ohos_bases) && !path; i++) {
++         const char *base = ohos_bases[i];
++         if (find_or_mkdir_if_needed(base, mkdir) != 0)
++            continue;
++         char *per_uid = concatenate_and_mkdir(mem_ctx, base, uid_dir, mkdir);
++         if (!per_uid)
++            continue;
++         path = concatenate_and_mkdir(mem_ctx, per_uid, cache_dir_name, mkdir);
+       }
+    }
++#endif
+ 
+    if (!path) {
+       char *buf;

@@ -1,0 +1,1 @@
+package android.net; import java.net.InetAddress; public class RouteInfo { public static final int RTN_UNICAST = 1; public RouteInfo(IpPrefix d, InetAddress g, String i, int t) {} }

@@ -1,0 +1,1 @@
+package android.os.storage; import java.util.UUID; public class StorageManager { public static final UUID UUID_DEFAULT = null; }

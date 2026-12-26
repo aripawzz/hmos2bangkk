@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- hmos2bangkk: thermal HDI for Moto G84 5G (sm6375 / holi). -->
+<thermal version="0.01" product="bangkk">
+    <base>
+        <item tag="sim_tz" value="0"/>
+    </base>
+
+    <polling name="thermal">
+        <group name="actual" interval="5000">
+            <thermal_zone type="cpuss-0-usr" replace="soc"/>
+            <thermal_zone type="cpu-1-0-usr" replace="cpu"/>
+            <thermal_zone type="gpuss-0-usr" replace="gpu"/>
+            <thermal_zone type="battery" replace="battery"/>
+            <thermal_zone type="quiet_therm" replace="shell"/>
+            <thermal_zone type="xo_therm" replace="ambient"/>
+            <thermal_zone type="conn-therm-usr" replace="charger"/>
+            <thermal_zone type="pa_therm1" replace="pa"/>
+            <thermal_zone type="cpuss-1-usr" replace="ap"/>
+        </group>
+    </polling>
+
+    <tracing outpath="/data/log/thermal/thermal-log">
+        <node>
+            <title name="soc"/>
+            <value path="sys/class/thermal/thermal_zone0/temp"/>
+        </node>
+    </tracing>
+</thermal>

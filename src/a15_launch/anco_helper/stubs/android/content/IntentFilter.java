@@ -1,0 +1,1 @@
+package android.content; public class IntentFilter { public void addAction(String a) {} public void addDataScheme(String s) {} }

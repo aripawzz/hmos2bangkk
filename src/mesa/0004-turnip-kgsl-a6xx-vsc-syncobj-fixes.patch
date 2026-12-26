@@ -1,0 +1,347 @@
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index 4ef66a0..81252f4 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -214,6 +214,7 @@ tu6_lazy_init_vsc(struct tu_cmd_buffer *cmd)
+    cmd->vsc_draw_strm_offset = prim_strm_size;
+    cmd->vsc_draw_strm_size_offset = cmd->vsc_draw_strm_offset + draw_strm_size;
+    cmd->vsc_state_offset = cmd->vsc_draw_strm_size_offset + draw_strm_size_size;
++   cmd->vsc_initialized = true;
+ }
+ 
+ static void
+@@ -235,6 +236,9 @@ template <chip CHIP>
+ static void
+ tu_emit_vsc(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+ {
++   if (!cmd->vsc_initialized)
++      tu6_lazy_init_vsc(cmd);
++
+    if (CHIP == A6XX) {
+       tu_cs_emit_pkt4(cs, REG_A6XX_VSC_SIZE_BASE, 2);
+       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_draw_strm_size_offset);
+@@ -251,8 +255,6 @@ tu_emit_vsc(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+       tu_cs_emit(cs, A6XX_CP_SET_PSEUDO_REG__0_PSEUDO_REG(VSC_PIPE_DATA_PRIM_BASE));
+       tu_emit_vis_stream_patchpoint(cmd, cs, cmd->vsc_prim_strm_offset);
+    }
+-
+-   cmd->vsc_initialized = true;
+ }
+ 
+ struct tu_set_render_mode {
+@@ -1561,11 +1563,11 @@ tu6_emit_tile_select(struct tu_cmd_buffer *cmd,
+ 
+    tu_set_render_mode<CHIP>(cs, { .mode = RM6_BIN_RENDER_START, .uses_gmem = true });
+ 
+-   if (CHIP == A6XX && cmd->device->physical_device->has_preemption) {
++   if (CHIP == A6XX && hw_binning && cmd->device->physical_device->has_preemption) {
+       if (cmd->usage_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT)
+          tu_cs_set_writeable(cs, true);
+ 
+-      tu_emit_vsc<CHIP>(cmd, &cmd->cs);
++      tu_emit_vsc<CHIP>(cmd, cs);
+ 
+       if (cmd->usage_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT)
+          tu_cs_set_writeable(cs, false);
+@@ -4357,6 +4359,7 @@ tu_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
+    cmd_buffer->state.max_vbs_bound = 0;
+ 
+    cmd_buffer->vsc_initialized = false;
++   cmd_buffer->vsc_size = 0;
+    cmd_buffer->prev_fsr_is_null = false;
+ 
+    ralloc_free(cmd_buffer->patchpoints_ctx);
+diff --git a/src/freedreno/vulkan/tu_knl_kgsl.cc b/src/freedreno/vulkan/tu_knl_kgsl.cc
+index b80bca1..f079214 100644
+--- a/src/freedreno/vulkan/tu_knl_kgsl.cc
++++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
+@@ -321,6 +321,14 @@ kgsl_bo_init(struct tu_device *dev,
+       TU_RMV(resource_name, dev, bo, name);
+    }
+ 
++   if ((mem_property & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) &&
++       !(mem_property & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
++      if (tu_bo_map(dev, bo, NULL) == VK_SUCCESS) {
++         tu_bo_sync_cache(dev, bo, 0, VK_WHOLE_SIZE, TU_MEM_SYNC_CACHE_TO_GPU);
++         tu_bo_unmap(dev, bo, false);
++      }
++   }
++
+    return VK_SUCCESS;
+ }
+ 
+@@ -395,7 +403,7 @@ kgsl_bo_map(struct tu_device *dev, struct tu_bo *bo, void *placed_addr)
+ {
+    void *map = MAP_FAILED;
+    if (bo->shared_fd == -1) {
+-      uint64_t offset = bo->gem_handle << 12;
++      uint64_t offset = (uint64_t) bo->gem_handle << 12;
+       map = mmap(placed_addr, bo->size, PROT_READ | PROT_WRITE,
+                  MAP_SHARED | (placed_addr != NULL ? MAP_FIXED : 0),
+                  dev->physical_device->local_fd, offset);
+@@ -566,7 +574,7 @@ kgsl_is_memory_type_supported(int fd, uint32_t flags)
+ 
+    safe_ioctl(fd, IOCTL_KGSL_GPUMEM_FREE_ID, &req_free);
+ 
+-   return true;
++   return (req_alloc.flags & flags) == flags;
+ }
+ 
+ static bool
+@@ -751,7 +759,9 @@ VkResult
+ kgsl_queue_wait_fence(struct tu_queue *queue, uint32_t fence,
+                       uint64_t timeout_ns)
+ {
+-   uint64_t abs_timeout_ns = os_time_get_nano() + timeout_ns;
++   uint64_t now = os_time_get_nano();
++   uint64_t abs_timeout_ns =
++      (timeout_ns >= UINT64_MAX - now) ? UINT64_MAX : now + timeout_ns;
+ 
+    return wait_timestamp_safe(queue->device->fd, queue->msm_queue_id,
+                               fence, abs_timeout_ns);
+@@ -868,31 +878,47 @@ kgsl_syncobj_wait_any(struct tu_device* device, struct kgsl_syncobj **syncobjs,
+    if (convert_ts_to_fd || num_fds > 0)
+       u_vector_init(&poll_fds, 4, sizeof(struct pollfd));
+ 
++   uint32_t num_ts_fds = 0;
+    if (convert_ts_to_fd) {
+       kgsl_syncobj_foreach_state(syncobjs, KGSL_SYNCOBJ_STATE_TS) {
++         int ts_fd = timestamp_to_fd(sync->queue, sync->timestamp);
++         if (ts_fd < 0)
++            continue;
+          struct pollfd *poll_fd = (struct pollfd *) u_vector_add(&poll_fds);
+-         poll_fd->fd = timestamp_to_fd(sync->queue, sync->timestamp);
++         poll_fd->fd = ts_fd;
+          poll_fd->events = POLLIN;
++         num_ts_fds++;
+       }
+    } else {
+       /* TSs could be merged by finding the one with the lowest timestamp */
+       bool first_ts = true;
+       kgsl_syncobj_foreach_state(syncobjs, KGSL_SYNCOBJ_STATE_TS) {
+-         if (first_ts || timestamp_cmp(sync->timestamp, lowest_timestamp)) {
++         if (first_ts || !timestamp_cmp(sync->timestamp, lowest_timestamp)) {
+             first_ts = false;
+             lowest_timestamp = sync->timestamp;
+          }
+       }
+ 
+-      if (num_fds) {
+-         struct pollfd *poll_fd = (struct pollfd *) u_vector_add(&poll_fds);
+-         poll_fd->fd = timestamp_to_fd(queue, lowest_timestamp);
+-         poll_fd->events = POLLIN;
++      if (num_fds && queue != NULL) {
++         int ts_fd = timestamp_to_fd(queue, lowest_timestamp);
++         if (ts_fd >= 0) {
++            struct pollfd *poll_fd = (struct pollfd *) u_vector_add(&poll_fds);
++            poll_fd->fd = ts_fd;
++            poll_fd->events = POLLIN;
++            num_ts_fds++;
++         }
+       }
+    }
+ 
+    if (num_fds) {
+       kgsl_syncobj_foreach_state(syncobjs, KGSL_SYNCOBJ_STATE_FD) {
++         if (sync->fd < 0) {
++            struct pollfd *fds = (struct pollfd *) poll_fds.data;
++            for (uint32_t j = 0; j < num_ts_fds; j++)
++               close(fds[j].fd);
++            u_vector_finish(&poll_fds);
++            return VK_SUCCESS;
++         }
+          struct pollfd *poll_fd = (struct pollfd *) u_vector_add(&poll_fds);
+          poll_fd->fd = sync->fd;
+          poll_fd->events = POLLIN;
+@@ -900,8 +926,10 @@ kgsl_syncobj_wait_any(struct tu_device* device, struct kgsl_syncobj **syncobjs,
+    }
+ 
+    if (u_vector_length(&poll_fds) == 0) {
+-      result = wait_timestamp_safe(device->fd, queue->msm_queue_id,
+-                                   lowest_timestamp, MIN2(abs_timeout_ns, INT64_MAX));
++      result = (queue != NULL) ?
++         wait_timestamp_safe(device->fd, queue->msm_queue_id,
++                             lowest_timestamp, abs_timeout_ns) :
++         VK_SUCCESS;
+    } else {
+       int ret, i;
+ 
+@@ -924,14 +952,13 @@ kgsl_syncobj_wait_any(struct tu_device* device, struct kgsl_syncobj **syncobjs,
+          }
+       } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
+ 
+-      for (uint32_t i = 0; i < fds_count - num_fds; i++)
++      for (uint32_t i = 0; i < num_ts_fds; i++)
+          close(fds[i].fd);
+ 
+-      if (ret != 0) {
+-         assert(errno == ETIME);
+-         result = VK_TIMEOUT;
+-      } else {
++      if (ret > 0) {
+          result = VK_SUCCESS;
++      } else {
++         result = VK_TIMEOUT;
+       }
+    }
+ 
+@@ -986,11 +1013,9 @@ static int
+ sync_merge_close(const char *name, int fd1, int fd2, bool close_fd2)
+ {
+    int fd = sync_merge(name, fd1, fd2);
+-   if (fd < 0)
+-      return -1;
+-
+-   close(fd1);
+-   if (close_fd2)
++   if (fd1 >= 0)
++      close(fd1);
++   if (close_fd2 && fd2 >= 0)
+       close(fd2);
+ 
+    return fd;
+@@ -1024,33 +1049,53 @@ kgsl_syncobj_merge(const struct kgsl_syncobj **syncobjs, uint32_t count)
+             if (ret.queue == sync->queue) {
+                ret.timestamp = max_ts(ret.timestamp, sync->timestamp);
+             } else {
+-               ret.state = KGSL_SYNCOBJ_STATE_FD;
++               int ret_fd = kgsl_syncobj_ts_to_fd(&ret);
+                int sync_fd = kgsl_syncobj_ts_to_fd(sync);
+-               ret.fd = sync_merge_close("tu_sync", ret.fd, sync_fd, true);
+-               assert(ret.fd >= 0);
++               ret.state = KGSL_SYNCOBJ_STATE_FD;
++               if (ret_fd >= 0 && sync_fd >= 0) {
++                  ret.fd = sync_merge_close("tu_sync", ret_fd, sync_fd, true);
++               } else if (ret_fd >= 0) {
++                  ret.fd = ret_fd;
++               } else if (sync_fd >= 0) {
++                  ret.fd = sync_fd;
++               } else {
++                  ret.state = KGSL_SYNCOBJ_STATE_SIGNALED;
++                  ret.fd = -1;
++               }
+             }
+          } else if (ret.state == KGSL_SYNCOBJ_STATE_FD) {
+             int sync_fd = kgsl_syncobj_ts_to_fd(sync);
+-            ret.fd = sync_merge_close("tu_sync", ret.fd, sync_fd, true);
+-            assert(ret.fd >= 0);
++            if (sync_fd >= 0) {
++               if (ret.fd >= 0)
++                  ret.fd = sync_merge_close("tu_sync", ret.fd, sync_fd, true);
++               else
++                  ret.fd = sync_fd;
++            }
+          } else {
+             ret = *sync;
+          }
+          break;
+ 
+       case KGSL_SYNCOBJ_STATE_FD:
++         if (sync->fd < 0)
++            break;
++
+          if (ret.state == KGSL_SYNCOBJ_STATE_FD) {
+-            ret.fd = sync_merge_close("tu_sync", ret.fd, sync->fd, false);
+-            assert(ret.fd >= 0);
++            if (ret.fd >= 0)
++               ret.fd = sync_merge_close("tu_sync", ret.fd, sync->fd, false);
++            else
++               ret.fd = os_dupfd_cloexec(sync->fd);
+          } else if (ret.state == KGSL_SYNCOBJ_STATE_TS) {
++            int ret_fd = kgsl_syncobj_ts_to_fd(&ret);
+             ret.state = KGSL_SYNCOBJ_STATE_FD;
+-            int sync_fd = kgsl_syncobj_ts_to_fd(sync);
+-            ret.fd = sync_merge_close("tu_sync", ret.fd, sync_fd, true);
+-            assert(ret.fd >= 0);
++            if (ret_fd >= 0) {
++               ret.fd = sync_merge_close("tu_sync", ret_fd, sync->fd, false);
++            } else {
++               ret.fd = os_dupfd_cloexec(sync->fd);
++            }
+          } else {
+             ret = *sync;
+-            ret.fd = os_dupfd_cloexec(ret.fd);
+-            assert(ret.fd >= 0);
++            ret.fd = os_dupfd_cloexec(sync->fd);
+          }
+          break;
+ 
+@@ -1059,6 +1104,9 @@ kgsl_syncobj_merge(const struct kgsl_syncobj **syncobjs, uint32_t count)
+       }
+    }
+ 
++   if (ret.state == KGSL_SYNCOBJ_STATE_FD && ret.fd < 0)
++      ret.state = KGSL_SYNCOBJ_STATE_SIGNALED;
++
+    return ret;
+ }
+ 
+@@ -1463,12 +1511,14 @@ kgsl_queue_submit(struct tu_queue *queue, void *_submit,
+       break;
+ 
+    case KGSL_SYNCOBJ_STATE_FD:
+-      fn.fd = wait_sync.fd;
++      if (wait_sync.fd >= 0) {
++         fn.fd = wait_sync.fd;
+ 
+-      has_sync = true;
+-      sync.type = KGSL_CMD_SYNCPOINT_TYPE_FENCE;
+-      sync.priv = (uintptr_t) &fn;
+-      sync.size = sizeof(fn);
++         has_sync = true;
++         sync.type = KGSL_CMD_SYNCPOINT_TYPE_FENCE;
++         sync.priv = (uintptr_t) &fn;
++         sync.size = sizeof(fn);
++      }
+       break;
+ 
+    default:
+@@ -1501,6 +1551,13 @@ kgsl_queue_submit(struct tu_queue *queue, void *_submit,
+ 
+       ret = safe_ioctl(queue->device->physical_device->local_fd,
+                        IOCTL_KGSL_GPU_COMMAND, &req);
++      if (ret == -1 && errno == EPROTO) {
++         /* KGSL returns -EPROTO on an innocent context after another context
++          * faulted; the command was still queued with a valid timestamp.
++          */
++         mesa_logw("tu_knl_kgsl: submit returned EPROTO (innocent reset), continuing");
++         ret = 0;
++      }
+ 
+       timestamp = req.timestamp;
+    } else {
+@@ -1532,11 +1589,17 @@ kgsl_queue_submit(struct tu_queue *queue, void *_submit,
+          };
+          ret = safe_ioctl(queue->device->physical_device->local_fd,
+                           IOCTL_KGSL_GPU_AUX_COMMAND, &req);
++         if (ret == -1 && errno == EPROTO) {
++            mesa_logw("tu_knl_kgsl: bind submit returned EPROTO (innocent reset), continuing");
++            ret = 0;
++         }
+ 
+          if (ret) {
++            int err = errno;
++            kgsl_syncobj_destroy(&wait_sync);
+             result = vk_device_set_lost(&queue->device->vk,
+                                         "bind submit failed: %s\n",
+-                                        strerror(errno));
++                                        strerror(err));
+             goto fail_submit;
+          }
+ 
+@@ -1584,11 +1647,14 @@ kgsl_queue_submit(struct tu_queue *queue, void *_submit,
+    }
+ #endif
+ 
++   int submit_err;
++   submit_err = ret ? errno : 0;
+    kgsl_syncobj_destroy(&wait_sync);
+ 
+    if (ret) {
++      mesa_loge("tu_knl_kgsl: submit failed: %s (errno=%d)", strerror(submit_err), submit_err);
+       result = vk_device_set_lost(&queue->device->vk, "submit failed: %s\n",
+-                                  strerror(errno));
++                                  strerror(submit_err));
+       goto fail_submit;
+    }
+ 

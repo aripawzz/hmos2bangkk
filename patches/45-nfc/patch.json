@@ -1,0 +1,42 @@
+{
+  "name": "NFC (Samsung SEC-NFC over /dev/sec-nfc) - EXPERIMENTAL",
+  "default": true,
+  "description": "Bridges HarmonyOS NFC HAL (NfcVendorAdaptions) to bangkk's Samsung SEC-NFC kernel driver (/dev/sec-nfc).",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libnfc_hal_impl_sec.z.so",
+      "dst": "lib64/libnfc_hal_impl_sec.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/libnfc_hdiimpl.z.so",
+      "dst": "lib64/libnfc_hdiimpl.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/libvendor_ext_nfc_service.z.so",
+      "dst": "lib64/libvendor_ext_nfc_service.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib/modules/sec_nfc.ko",
+      "dst": "lib/modules/sec_nfc.ko",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/sec_s3nrn4v_hwreg.bin",
+      "dst": "etc/sec_s3nrn4v_hwreg.bin",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/sec_s3nrn4v_swreg.bin",
+      "dst": "etc/sec_s3nrn4v_swreg.bin",
+      "mode": "0644"
+    }
+  ],
+  "ueventd": [
+    "# hmos2bangkk: Samsung SEC-NFC controller",
+    "/dev/sec-nfc 0666 0 1000"
+  ],
+  "requires": []
+}

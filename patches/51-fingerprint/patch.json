@@ -1,0 +1,107 @@
+{
+  "name": "Fingerprint: Under-display Egis optical sensor (qseecomd + fp bridge)",
+  "default": true,
+  "requires": [
+    "30-remoteproc",
+    "46-pin-lock"
+  ],
+  "description": "Enables Moto G84 5G's under-display Egis optical fingerprint sensor (/dev/esfp0) via Qualcomm's qseecomd TEE daemon and a lightweight Android HAL bridge (fp-bridge-launch) connected to OpenHarmony's fingerprint_auth HDI v2.0. Supports enrollment, bright HBM spotlight, and lock-screen unlock. Requires the Android fingerprint/TEE runtime staged under /data/local/tmp/fp_test (see README.md).",
+  "vendor_files": [
+    {
+      "src": "files/bin/qseecomd-launch",
+      "dst": "bin/qseecomd-launch",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 2000
+    },
+    {
+      "src": "files/bin/fp-bridge-launch",
+      "dst": "bin/fp-bridge-launch",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 2000
+    },
+    {
+      "src": "files/lib64/libfingerprint_auth_interface_service_2.0.z.so",
+      "dst": "lib64/libfingerprint_auth_interface_service_2.0.z.so",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "src": "files/lib64/libfingerprint_auth_driver.z.so",
+      "dst": "lib64/libfingerprint_auth_driver.z.so",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "src": "files/lib64/libfingerprint_auth_stub_2.0.z.so",
+      "dst": "lib64/libfingerprint_auth_stub_2.0.z.so",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "src": "files/lib64/libfingerprint_algo.z.so",
+      "dst": "lib64/libfingerprint_algo.z.so",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "chmod 0666 /dev/esfp0",
+          "chmod 0666 /dev/qseecom"
+        ]
+      }
+    ],
+    "services": [
+      {
+        "name": "bangkk_qseecomd",
+        "path": [
+          "/vendor/bin/qseecomd-launch"
+        ],
+        "uid": "root",
+        "gid": [
+          "root",
+          "system"
+        ],
+        "caps": [
+          "SYS_RAWIO",
+          "SYS_ADMIN",
+          "DAC_OVERRIDE",
+          "DAC_READ_SEARCH"
+        ],
+        "start-mode": "condition",
+        "secon": "u:r:init:s0",
+        "once": 1,
+        "sandbox": 0
+      },
+      {
+        "name": "bangkk_fp_bridge",
+        "path": [
+          "/vendor/bin/fp-bridge-launch"
+        ],
+        "uid": "root",
+        "gid": [
+          "root",
+          "input",
+          "system"
+        ],
+        "caps": [
+          "SYS_RAWIO",
+          "SYS_ADMIN",
+          "DAC_OVERRIDE",
+          "DAC_READ_SEARCH"
+        ],
+        "once": 1,
+        "sandbox": 0
+      }
+    ]
+  }
+}

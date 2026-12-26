@@ -1,0 +1,1 @@
+package android.graphics.drawable; import android.graphics.Bitmap; public class BitmapDrawable extends Drawable { public Bitmap getBitmap() { return null; } }

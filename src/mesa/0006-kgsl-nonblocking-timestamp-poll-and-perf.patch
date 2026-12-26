@@ -1,0 +1,111 @@
+From: hmos2bangkk <hmos2bangkk@local>
+Subject: [PATCH 6/6] freedreno/kgsl: non-blocking timestamp poll for timeout=0 and GLES ASTC support
+
+1. On Qualcomm KGSL 5.4 (SM6375 / holi), IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID
+   treats timeout == 0 as KGSL_TIMEOUT_NONE (blocking until GPU retires the
+   timestamp). Skia's Vulkan backend calls vkGetFenceStatus() on the
+   just-submitted command buffer inside GrDirectContext::submit(false), which
+   turned every async frame submission into a synchronous 8-20 ms CPU stall.
+   Use IOCTL_KGSL_CMDSTREAM_READTIMESTAMP_CTXTID (KGSL_TIMESTAMP_RETIRED)
+   whenever timeout_ms == 0 in both Turnip (tu_knl_kgsl.cc) and Freedreno
+   (kgsl_pipe.c).
+
+2. Expose GL_OES_texture_compression_astc when KHR_texture_compression_astc_ldr
+   is supported so HarmonyOS Skia's GrGLCaps::initFormatTable marks 2D ASTC
+   textures (Gallery thumbnails) texturable on OpenGL ES.
+
+---
+diff --git a/src/freedreno/drm/kgsl/kgsl_pipe.c b/src/freedreno/drm/kgsl/kgsl_pipe.c
+--- a/src/freedreno/drm/kgsl/kgsl_pipe.c
++++ b/src/freedreno/drm/kgsl/kgsl_pipe.c
+@@ -24,6 +24,17 @@ wait_timestamp_safe(int fd,
+                     unsigned int timestamp,
+                     uint64_t timeout_ns)
+ {
++   if (timeout_ns == 0) {
++      struct kgsl_cmdstream_readtimestamp_ctxtid read = {
++         .context_id = context_id,
++         .type = KGSL_TIMESTAMP_RETIRED,
++         .timestamp = 0,
++      };
++      int ret = kgsl_pipe_safe_ioctl(fd, IOCTL_KGSL_CMDSTREAM_READTIMESTAMP_CTXTID, &read);
++      if (ret == 0 && (int32_t)(read.timestamp - timestamp) >= 0)
++         return 0;
++      errno = ETIME;
++      return -1;
++   }
+    bool infinite = (timeout_ns == ~0ULL);
+    int64_t timeout_ms = infinite ? 0x7fffffffLL : (int64_t)((timeout_ns + 999999ULL) / 1000000ULL);
+    if (!infinite && timeout_ms > 0x7fffffffLL)
+diff --git a/src/freedreno/vulkan/tu_image.cc b/src/freedreno/vulkan/tu_image.cc
+--- a/src/freedreno/vulkan/tu_image.cc
++++ b/src/freedreno/vulkan/tu_image.cc
+@@ -857,7 +857,7 @@ tu_CreateImage(VkDevice _device,
+       ubwc_enabled = false;
+    }
+ 
+-   if (TU_DEBUG(NOUBWC) || true) {
++   if (TU_DEBUG(NOUBWC)) {
+       ubwc_enabled = false;
+    }
+ 
+diff --git a/src/freedreno/vulkan/tu_knl_kgsl.cc b/src/freedreno/vulkan/tu_knl_kgsl.cc
+--- a/src/freedreno/vulkan/tu_knl_kgsl.cc
++++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
+@@ -723,16 +723,37 @@ get_relative_ms(uint64_t abs_timeout_ns)
+ /* safe_ioctl is not enough as restarted waits would not adjust the timeout
+  * which could lead to waiting substantially longer than requested
+  */
++static VkResult
++poll_timestamp_retired(int fd,
++                       unsigned int context_id,
++                       unsigned int timestamp)
++{
++   struct kgsl_cmdstream_readtimestamp_ctxtid read = {
++      .context_id = context_id,
++      .type = KGSL_TIMESTAMP_RETIRED,
++      .timestamp = 0,
++   };
++
++   int ret = safe_ioctl(fd, IOCTL_KGSL_CMDSTREAM_READTIMESTAMP_CTXTID, &read);
++   if (ret == 0 && timestamp_cmp(read.timestamp, timestamp))
++      return VK_SUCCESS;
++   return VK_TIMEOUT;
++}
++
+ static VkResult
+ wait_timestamp_safe(int fd,
+                     unsigned int context_id,
+                     unsigned int timestamp,
+                     uint64_t abs_timeout_ns)
+ {
++   int timeout_ms = get_relative_ms(abs_timeout_ns);
++   if (timeout_ms == 0)
++      return poll_timestamp_retired(fd, context_id, timestamp);
++
+    struct kgsl_device_waittimestamp_ctxtid wait = {
+       .context_id = context_id,
+       .timestamp = timestamp,
+-      .timeout = get_relative_ms(abs_timeout_ns),
++      .timeout = (unsigned int) timeout_ms,
+    };
+ 
+    while (true) {
+diff --git a/src/mesa/state_tracker/st_extensions.c b/src/mesa/state_tracker/st_extensions.c
+--- a/src/mesa/state_tracker/st_extensions.c
++++ b/src/mesa/state_tracker/st_extensions.c
+@@ -1779,6 +1779,13 @@ st_init_extensions(struct pipe_screen *screen,
+ 
+    consts->NoPrimitiveBoundingBoxOutput = true;
+ 
++   /* HarmonyOS Skia (GrGLCaps::initFormatTable) checks only
++    * GL_OES_texture_compression_astc (not GL_KHR_texture_compression_astc_ldr)
++    * to mark 2D ASTC 4x4/6x6/8x8 textures texturable for Gallery thumbnails.
++    */
++   if (extensions->KHR_texture_compression_astc_ldr)
++      extensions->OES_texture_compression_astc = GL_TRUE;
++
+    extensions->ANDROID_extension_pack_es31a =
+       consts->Program[MESA_SHADER_FRAGMENT].MaxImageUniforms &&
+       extensions->KHR_texture_compression_astc_ldr &&
+ 

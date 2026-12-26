@@ -1,0 +1,1 @@
+package android.net; import java.net.InetAddress; public class IpPrefix { public IpPrefix(InetAddress a, int p) {} }

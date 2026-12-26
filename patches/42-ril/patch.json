@@ -1,0 +1,39 @@
+{
+  "name": "Telephony: Dual SIM, mobile data switching, calls & SMS (QMI)",
+  "default": true,
+  "requires": [
+    "30-remoteproc",
+    "32-wifi"
+  ],
+  "description": "Replaces Huawei's Balong RIL vendor library with a custom QMI/QRTR RIL for the Moto G84 5G (SM6375) modem: Dual SIM (DSDS/DSDA), mobile data switching between SIM 1 and SIM 2 (3-phase RadioProtocol handshake + QMI DSD DDS switching), QMI NAS_GET_SYSTEM_INFO (0x004D) registration & operator lookup on both slots, signal strength, voice calls with SM6375 call audio IPC, SMS, and mobile data over IPA rmnet_data0..3. Note: VoLTE/IMS is currently halted/not working.",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libril_msgtransfer.z.so",
+      "dst": "lib64/libril_msgtransfer.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/param/sweet_nr.para",
+      "dst": "etc/param/sweet_nr.para",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/sweet/libtelephony_ext_service.z.so",
+      "dst": "etc/sweet/libtelephony_ext_service.z.so",
+      "mode": "0644"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "pre-init",
+        "cmds": [
+          "mount none /vendor/etc/sweet/libtelephony_ext_service.z.so /system/lib64/libtelephony_ext_service.z.so bind"
+        ]
+      }
+    ]
+  },
+  "markers": [
+    "etc/sweet/feature_ril"
+  ]
+}

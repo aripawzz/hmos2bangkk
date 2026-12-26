@@ -1,0 +1,1 @@
+package android.net; public class NetworkScore { public static class Builder { public Builder setLegacyInt(int s) { return this; } public Builder setTransportPrimary(boolean p) { return this; } public NetworkScore build() { return null; } } }

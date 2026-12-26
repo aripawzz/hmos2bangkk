@@ -1,0 +1,1 @@
+package android.app.usage; import java.util.UUID; import android.os.UserHandle; public class StorageStatsManager { public StorageStats queryStatsForPackage(UUID u, String p, UserHandle h) throws Exception { return null; } }

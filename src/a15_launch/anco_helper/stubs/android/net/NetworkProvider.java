@@ -1,0 +1,1 @@
+package android.net; import android.content.Context; import android.os.Looper; public class NetworkProvider { public NetworkProvider(Context c, Looper l, String n) {} }

@@ -1,0 +1,17 @@
+{
+  "name": "USB: hdc and file transfer",
+  "default": true,
+  "description": "HarmonyOS looks for /vendor/etc/init.<hardware>.usb.cfg, and the OTA only has the Kirin one, so the USB gadget was never set up. This writes init.bangkk.usb.cfg from the OTA's file with the Snapdragon controller (4e00000.dwc3) and bind-mounts a patched chip_prod hdf_default.hcb so usbfn/hdc and the other USB modes work.",
+  "hook": "hook.py",
+  "init": {
+    "jobs": [
+      {
+        "name": "pre-init",
+        "cmds": [
+          "mount none /vendor/etc/sweet/hdf_default.hcb /chip_prod/etc/hdfconfig/hdf_default.hcb bind"
+        ]
+      }
+    ]
+  },
+  "requires": []
+}

@@ -1,0 +1,13 @@
+{
+  "name": "DCM software stub (DeviceCertificateManager without TEE) - EXPERIMENTAL",
+  "default": true,
+  "description": "Replaces Huawei's TEE-backed DeviceCertificateManager HDI (libdevice_certificate_manager_interfaces_service_1.0.z.so) with a local software stub so dcm_service returns dummy attestation requests/certs instead of failing on /dev/tc_ns_client (-45054).",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libdevice_certificate_manager_interfaces_service_1.0.z.so",
+      "dst": "lib64/libdevice_certificate_manager_interfaces_service_1.0.z.so",
+      "mode": "0644"
+    }
+  ],
+  "requires": []
+}

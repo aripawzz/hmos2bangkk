@@ -1,0 +1,1 @@
+package android.net; import java.io.Closeable; public class LocalServerSocket implements Closeable { public LocalServerSocket(String n) throws java.io.IOException {} public LocalSocket accept() throws java.io.IOException { return null; } public void close() throws java.io.IOException {} }

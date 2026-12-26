@@ -1,0 +1,44 @@
+{
+  "name": "Audio: speakers, earpiece, headphones, microphone",
+  "default": true,
+  "requires": [
+    "30-remoteproc"
+  ],
+  "description": "tinyalsa-based audio HAL (OpenHarmony VDI) for Moto G84 5G (SM6375 holi-9370_aw87xxx-snd-card) and dual Awinic aw87xxx speaker amplifiers, using bangkk mixer paths with full in-call voice audio (VoiceMMode1/2, MultiMedia5=9, earpiece/speaker/headset routing). The audio policy is trimmed to what the hardware supports (no MMAP/offload/hotword pipes). Use it together with 'ADSP sensors domain', otherwise the DSP restarts every ~40 s.",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libaudio_primary_impl.z.so",
+      "dst": "lib64/libaudio_primary_impl.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/etc/sweet/libaudio_policy_service.z.so",
+      "dst": "etc/sweet/libaudio_policy_service.z.so",
+      "mode": "0644"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "pre-init",
+        "cmds": [
+          "mount none /vendor/etc/sweet/libaudio_policy_service.z.so /system/lib64/libaudio_policy_service.z.so bind"
+        ]
+      }
+    ]
+  },
+  "bangkk_blobs": [
+    {
+      "from": "etc/mixer_paths.xml",
+      "to": "etc/sweet/mixer_paths_idp.xml"
+    },
+    {
+      "from": "firmware/aw87xxx_acf.bin",
+      "to": "firmware/aw87xxx_acf.bin"
+    }
+  ],
+  "markers": [
+    "etc/sweet/feature_audio"
+  ],
+  "hook": "hook.py"
+}

@@ -1,0 +1,119 @@
+diff --git a/src/freedreno/drm/freedreno_ringbuffer_sp.c b/src/freedreno/drm/freedreno_ringbuffer_sp.c
+index 7b1831c..20d84a0 100644
+--- a/src/freedreno/drm/freedreno_ringbuffer_sp.c
++++ b/src/freedreno/drm/freedreno_ringbuffer_sp.c
+@@ -251,6 +251,16 @@ static void
+ fd_submit_sp_flush_cleanup(void *job, void *gdata, int thread_index)
+ {
+    struct fd_submit *submit = job;
++   struct fd_submit_sp *fd_submit = to_fd_submit_sp(submit);
++
++   /* Destroy merged submits after u_queue has signaled out_fence->ready so
++    * kgsl_bo_destroy() -> kgsl_pipe_wait() cannot deadlock submit_queue. */
++   foreach_submit_safe (merged, &fd_submit->submit_list) {
++      if (merged == submit)
++         break;
++      list_del(&merged->node);
++      fd_submit_del(merged);
++   }
+    fd_submit_del(submit);
+ }
+ 
+diff --git a/src/freedreno/drm/kgsl/kgsl_pipe.c b/src/freedreno/drm/kgsl/kgsl_pipe.c
+index d48f186..831dadf 100644
+--- a/src/freedreno/drm/kgsl/kgsl_pipe.c
++++ b/src/freedreno/drm/kgsl/kgsl_pipe.c
+@@ -22,19 +22,25 @@ static int
+ wait_timestamp_safe(int fd,
+                     unsigned int context_id,
+                     unsigned int timestamp,
+-                    int64_t timeout_ms)
++                    uint64_t timeout_ns)
+ {
++   bool infinite = (timeout_ns == ~0ULL);
++   int64_t timeout_ms = infinite ? 0x7fffffffLL : (int64_t)((timeout_ns + 999999ULL) / 1000000ULL);
++   if (!infinite && timeout_ms > 0x7fffffffLL)
++      timeout_ms = 0x7fffffffLL;
+    int64_t start_time = os_time_get_nano();
+    struct kgsl_device_waittimestamp_ctxtid wait = {
+       .context_id = context_id,
+       .timestamp = timestamp,
+-      .timeout = timeout_ms,
++      .timeout = (unsigned int) timeout_ms,
+    };
+ 
+    while (true) {
+       int ret = kgsl_pipe_safe_ioctl(fd, IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID, &wait);
+ 
+       if (ret == -1 && (errno == EINTR || errno == EAGAIN)) {
++         if (infinite)
++            continue;
+          int64_t current_time = os_time_get_nano();
+ 
+          /* update timeout to consider time that has passed since the start */
+@@ -98,6 +104,8 @@ kgsl_pipe_get_param(struct fd_pipe *pipe, enum fd_param_id param,
+        */
+       return -1;
+    case FD_TIMESTAMP:
++   case FD_VA_SIZE:
++   case FD_UCHE_TRAP_BASE:
+       return -1;
+    default:
+       ERROR_MSG("invalid param id: %d", param);
+@@ -116,6 +124,7 @@ static int
+ kgsl_pipe_wait(struct fd_pipe *pipe, const struct fd_fence *fence, uint64_t timeout)
+ {
+     struct kgsl_pipe *kgsl_pipe = to_kgsl_pipe(pipe);
++    util_queue_fence_wait((struct util_queue_fence *)&fence->ready);
+     return wait_timestamp_safe(pipe->dev->fd, kgsl_pipe->queue_id, fence->kfence, timeout);
+ }
+ 
+diff --git a/src/freedreno/drm/kgsl/kgsl_ringbuffer_sp.c b/src/freedreno/drm/kgsl/kgsl_ringbuffer_sp.c
+index e8b2842..7c61898 100644
+--- a/src/freedreno/drm/kgsl/kgsl_ringbuffer_sp.c
++++ b/src/freedreno/drm/kgsl/kgsl_ringbuffer_sp.c
+@@ -39,7 +39,7 @@ flush_submit_list(struct list_head *submit_list)
+ 
+     struct kgsl_command_object cmds[nr_cmds];
+     unsigned cmd_idx = 0;
+-    foreach_submit_safe (submit, submit_list) {
++    foreach_submit (submit, submit_list) {
+         struct fd_ringbuffer_sp *deferred_primary =
+             to_fd_ringbuffer_sp(submit->primary);
+ 
+@@ -59,9 +59,6 @@ flush_submit_list(struct list_head *submit_list)
+             DEBUG_MSG("merged %u submits", cmd_idx);
+             break;
+         }
+-
+-        list_del(&submit->node);
+-        fd_submit_del(submit);
+     }
+ 
+     struct kgsl_cmd_syncpoint_fence sync_fence = {
+@@ -89,12 +86,23 @@ flush_submit_list(struct list_head *submit_list)
+     int ret = kgsl_pipe_safe_ioctl(pipe->dev->fd, IOCTL_KGSL_GPU_COMMAND, &req);
+ 
+     if (ret) {
+-        ERROR_MSG("submit failed %d (%s)", ret, strerror(errno));
+-        goto fail;
++        if (errno == EPROTO) {
++            ret = 0;
++        } else {
++            ERROR_MSG("submit failed %d (%s)", ret, strerror(errno));
++            goto fail;
++        }
+     }
+ 
+     fd_submit->out_fence->kfence = req.timestamp;
+ 
++    /* Propagate the GPU timestamp to merged deferred submits before freeing
++     * them so kgsl_bo_destroy waits on the real timestamp rather than 0. */
++    foreach_submit (submit, submit_list) {
++        struct fd_submit_sp *merged = to_fd_submit_sp(submit);
++        if (merged->out_fence)
++            merged->out_fence->kfence = req.timestamp;
++    }
+     if  (fd_submit->out_fence->use_fence_fd) {
+         int fd = timestamp_to_fd(pipe, req.timestamp);
+         if (fd < 0) {

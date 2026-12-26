@@ -1,0 +1,1 @@
+package android.net; public class NetworkAgentConfig { public static class Builder { public Builder setLegacyType(int t) { return this; } public Builder setLegacyTypeName(String n) { return this; } public NetworkAgentConfig build() { return null; } } }

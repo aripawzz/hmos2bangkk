@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Android 15 Container Launcher"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "ancolauncher"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "ancolauncher"
+    }
+  ]
+}

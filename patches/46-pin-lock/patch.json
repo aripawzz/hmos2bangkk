@@ -1,0 +1,31 @@
+{
+  "name": "PIN / password lock screen without TEE",
+  "default": true,
+  "description": "Huawei's user_auth and pin_auth HDI services keep credentials in their TEE (iTrustee), which bangkk does not have: a PIN could be set but the lock screen stayed swipe-only. They are replaced by OpenHarmony's REE implementation (drivers_peripheral user_auth 3.0 / pin_auth 2.1, Apache-2.0), built against the HarmonyOS 5.0 IDL, with Face Auth enrollment limit patched to 2 (primary + 1 alternate appearance).",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libuser_auth_interface_service_3.0.z.so",
+      "dst": "lib64/libuser_auth_interface_service_3.0.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/libuser_auth_driver.z.so",
+      "dst": "lib64/libuser_auth_driver.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/libpin_auth_interface_service_2.1.z.so",
+      "dst": "lib64/libpin_auth_interface_service_2.1.z.so",
+      "mode": "0644"
+    },
+    {
+      "src": "files/lib64/libpin_auth_driver.z.so",
+      "dst": "lib64/libpin_auth_driver.z.so",
+      "mode": "0644"
+    }
+  ],
+  "requires": [
+    "20-userauth-no-tee",
+    "21-huks-software"
+  ]
+}

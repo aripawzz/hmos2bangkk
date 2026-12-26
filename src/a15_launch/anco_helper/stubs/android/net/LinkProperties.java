@@ -1,0 +1,1 @@
+package android.net; import java.net.InetAddress; public class LinkProperties { public void setInterfaceName(String n) {} public boolean addLinkAddress(LinkAddress a) { return true; } public boolean addRoute(RouteInfo r) { return true; } public boolean addDnsServer(InetAddress d) { return true; } }

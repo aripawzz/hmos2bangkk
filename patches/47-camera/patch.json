@@ -1,0 +1,73 @@
+{
+  "name": "Camera: Moto G84 5G CamX bridge (1x, 0.5x ultrawide, front)",
+  "default": true,
+  "requires": [
+    "10-display",
+    "22-camera-daemon-idle",
+    "30-remoteproc"
+  ],
+  "description": "Runs Moto G84 5G's Android CamX camera HAL inside an isolated namespace (sweetcam-launch / cambridge) and bridges it to OpenHarmony's camera_service HDI v1.0 (sweet_camera_host). Supports rear 1x main, rear 0.5x ultrawide, front camera, JPEG capture, and active front-camera face-detection feed (@sweetcam_face). Requires the Android camera runtime staged under /data/local/tmp/sweetcam_android (see README.md).",
+  "vendor_files": [
+    {
+      "src": "files/bin/sweet_camera_host",
+      "dst": "bin/sweet_camera_host",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 2000
+    },
+    {
+      "src": "files/bin/sweetcam-launch",
+      "dst": "bin/sweetcam-launch",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 2000
+    },
+    {
+      "src": "files/etc/sweet/CameraProfiles.json",
+      "dst": "etc/sweet/CameraProfiles.json",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "boot",
+        "cmds": [
+          "start sweet_camera_host"
+        ]
+      }
+    ],
+    "services": [
+      {
+        "name": "sweet_cambridge",
+        "path": [
+          "/vendor/bin/sweetcam-launch"
+        ],
+        "uid": "root",
+        "gid": [
+          "root",
+          "system"
+        ],
+        "start-mode": "condition",
+        "secon": "u:r:init:s0",
+        "sandbox": 0
+      },
+      {
+        "name": "sweet_camera_host",
+        "path": [
+          "/vendor/bin/sweet_camera_host"
+        ],
+        "uid": "root",
+        "gid": [
+          "root",
+          "system"
+        ],
+        "start-mode": "condition",
+        "secon": "u:r:init:s0",
+        "sandbox": 0
+      }
+    ]
+  }
+}

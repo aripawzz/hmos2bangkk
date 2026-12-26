@@ -1,0 +1,136 @@
+diff --git a/drivers/power/supply/qcom/qg-core.h b/drivers/power/supply/qcom/qg-core.h
+index 9ee46f79e..117e19f70 100644
+--- a/drivers/power/supply/qcom/qg-core.h
++++ b/drivers/power/supply/qcom/qg-core.h
+@@ -205,6 +205,10 @@ struct qpnp_qg {
+ 	int			sys_soc;
+ 	int			last_adj_ssoc;
+ 	int			recharge_soc;
++	bool			udata_seen;
++	bool			k_soc_init;
++	s64			k_cc_uah;
++	s64			k_rem_uas;
+ 	int			batt_age_level;
+ 	struct alarm		alarm_timer;
+ 	u32			sdam_data[SDAM_MAX];
+diff --git a/drivers/power/supply/qcom/qpnp-qg.c b/drivers/power/supply/qcom/qpnp-qg.c
+index 13695b92c..d1ffbf402 100644
+--- a/drivers/power/supply/qcom/qpnp-qg.c
++++ b/drivers/power/supply/qcom/qpnp-qg.c
+@@ -1241,6 +1241,8 @@ static void process_udata_work(struct work_struct *work)
+ 			struct qpnp_qg, udata_work);
+ 	int rc;
+ 
++	chip->udata_seen = true;
++
+ 	if (chip->udata.param[QG_CC_SOC].valid)
+ 		chip->cc_soc = chip->udata.param[QG_CC_SOC].data;
+ 
+@@ -1305,6 +1307,88 @@ static void process_udata_work(struct work_struct *work)
+ 	vote(chip->awake_votable, UDATA_READY_VOTER, false, 0);
+ }
+ 
++
++static int qg_get_learned_capacity(void *data, int64_t *learned_cap_uah);
++static void qg_kernel_soc_update(struct qpnp_qg *chip, s64 time_delta_ms)
++{
++	u32 len = chip->kdata.fifo_length;
++	s64 sum_v = 0, sum_i = 0, avg_v = 0, avg_i = 0;
++	int64_t fcc_uah = 0;
++	int i, new_soc, prev_msoc, batt_temp = 250, rc;
++	u32 ocv_soc = 0;
++
++	if (len == 0 || chip->battery_missing || !chip->profile_loaded)
++		return;
++
++	if (len > MAX_FIFO_LENGTH)
++		len = MAX_FIFO_LENGTH;
++
++	for (i = 0; i < (int)len; i++) {
++		sum_v += chip->kdata.fifo[i].v;
++		sum_i += (s32)chip->kdata.fifo[i].i;
++	}
++	avg_v = div_s64(sum_v, len);
++	avg_i = div_s64(sum_i, len);
++
++	rc = qg_get_learned_capacity(chip, &fcc_uah);
++	if (rc < 0 || fcc_uah <= 0)
++		fcc_uah = 5000000;
++
++	if (!chip->k_soc_init) {
++		int init_soc = clamp(chip->msoc, 0, 100);
++		chip->k_cc_uah = div64_s64((s64)init_soc * fcc_uah, 100);
++		chip->k_rem_uas = 0;
++		chip->k_soc_init = true;
++	}
++
++	if (time_delta_ms > 0 && time_delta_ms < 600000) {
++		/* QG current is negative when charging, positive when discharging */
++		s64 delta_uas = div_s64((-avg_i) * time_delta_ms, 1000);
++		chip->k_rem_uas += delta_uas;
++		chip->k_cc_uah += div_s64(chip->k_rem_uas, 3600);
++		chip->k_rem_uas = chip->k_rem_uas % 3600;
++	}
++
++	if (chip->k_cc_uah < 0)
++		chip->k_cc_uah = 0;
++	if (chip->k_cc_uah > fcc_uah)
++		chip->k_cc_uah = fcc_uah;
++	if (chip->charge_done || chip->charge_full)
++		chip->k_cc_uah = fcc_uah;
++
++	new_soc = (int)clamp_t(s64,
++		div64_s64(chip->k_cc_uah * 100 + fcc_uah / 2, fcc_uah), 0, 100);
++
++	if (abs(avg_i) < 120000 && !chip->charge_done) {
++		if (qg_get_battery_temp(chip, &batt_temp) < 0)
++			batt_temp = 250;
++		if (lookup_soc_ocv(&ocv_soc, (u32)avg_v, batt_temp,
++				chip->charge_status == POWER_SUPPLY_STATUS_CHARGING) == 0) {
++			if (abs((int)ocv_soc - new_soc) > 10) {
++				s64 step = div64_s64(fcc_uah, 100);
++				if ((int)ocv_soc > new_soc)
++					chip->k_cc_uah = min(fcc_uah, chip->k_cc_uah + step);
++				else
++					chip->k_cc_uah = max_t(s64, 0, chip->k_cc_uah - step);
++				new_soc = (int)clamp_t(s64,
++					div64_s64(chip->k_cc_uah * 100 + fcc_uah / 2, fcc_uah), 0, 100);
++			}
++		}
++	}
++
++	prev_msoc = chip->msoc;
++	chip->catch_up_soc = new_soc;
++	chip->batt_soc = new_soc * 100;
++	chip->sys_soc = new_soc;
++	chip->cc_soc = new_soc * 100;
++	if (chip->full_soc <= 0)
++		chip->full_soc = 10000;
++
++	qg_scale_soc(chip, false);
++	if (chip->qg_psy && chip->msoc != prev_msoc)
++		power_supply_changed(chip->qg_psy);
++}
++
+ #define MAX_FIFO_DELTA_PERCENT		10
+ static irqreturn_t qg_fifo_update_done_handler(int irq, void *data)
+ {
+@@ -1368,12 +1452,16 @@ static irqreturn_t qg_fifo_update_done_handler(int irq, void *data)
+ 							time_delta_ms);
+ 	}
+ 
++	if (!chip->udata_seen)
++		qg_kernel_soc_update(chip, time_delta_ms);
++
+ 	/* signal the read thread */
+ 	chip->data_ready = true;
+ 	wake_up_interruptible(&chip->qg_wait_q);
+ 
+-	/* vote to stay awake until userspace reads data */
+-	vote(chip->awake_votable, FIFO_DONE_VOTER, true, 0);
++	/* vote to stay awake only when userspace QG daemon is active */
++	if (chip->udata_seen)
++		vote(chip->awake_votable, FIFO_DONE_VOTER, true, 0);
+ 
+ done:
+ 	mutex_unlock(&chip->data_lock);

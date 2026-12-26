@@ -1,0 +1,3 @@
+const.sys.switch_nr_available_bool=true
+const.sys.defdualnrcap=1
+const.telephony.efl_forbidden=false

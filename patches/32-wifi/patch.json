@@ -1,0 +1,40 @@
+{
+  "name": "WiFi (WCN3988 / qcacld-3.0 through the modem)",
+  "default": true,
+  "requires": [
+    "30-remoteproc"
+  ],
+  "description": "Boots the SM6375 modem (which runs the WCN3988 WLAN firmware), loads board data and bangkk WCNSS_qcom_cfg.ini / WCNSS_mot_cfg.ini configs, and brings up wlan0 for HarmonyOS's WiFi HDI (libwifi_hal_hw.z.so). The MAC address comes from /vendor/persist/wifi/wlan_mac.bin.",
+  "bangkk_blobs": [
+    {
+      "from": "firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini",
+      "to": "firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini"
+    },
+    {
+      "from": "etc/wifi/WCNSS_mot_cfg.ini",
+      "to": "firmware/wlan/qca_cld/WCNSS_mot_cfg.ini"
+    }
+  ],
+  "vendor_files": [
+    {
+      "src": "files/lib64/libwifi_hal_hw.z.so",
+      "dst": "lib64/libwifi_hal_hw.z.so",
+      "mode": "0644"
+    }
+  ],
+  "markers": [
+    "etc/sweet/feature_wifi"
+  ],
+  "vendor_dirs": [
+    {
+      "dst": "persist",
+      "mode": "0755"
+    }
+  ],
+  "vendor_symlinks": [
+    {
+      "dst": "firmware/wlan/qca_cld/wlan_mac.bin",
+      "target": "/vendor/persist/wifi/wlan_mac.bin"
+    }
+  ]
+}

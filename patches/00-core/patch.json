@@ -1,0 +1,42 @@
+{
+  "name": "Core: kernel, preinit, fstab, bundled TWRP",
+  "required": true,
+  "default": true,
+  "description": "LineageOS 5.4.302 sm6375 kernel with OpenHarmony patches and autonomous QG battery SOC tracking, hmos-preinit as /init (maps super, offline charging UI, direct recovery boot into bundled TWRP 3.7.1_12-bangkk with kernel-matched touch modules and BCB auto-clear), and second-stage fstab for Moto G84 5G (bangkk). Always installed.",
+  "vendor_files": [
+    {
+      "src": "files/etc/fstab.bangkk",
+      "dst": "etc/fstab.bangkk",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "src": "files/etc/param/bangkk_product.para",
+      "dst": "etc/param/bangkk_product.para",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    }
+  ],
+  "hook": "hook.py",
+  "init": {
+    "jobs": [
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "mkdir /data/vendor 0771 root root",
+          "mkdir /data/vendor/tmp 0770 root root",
+          "chown access_token access_token /dev/access_token_id",
+          "chmod 0666 /dev/access_token_id",
+          "setparam bms.optimizing_apps.status 0",
+          "setparam persist.multimedia.image.AstcZeroCopy.enabled false",
+          "setparam persist.multimedia.image.GenAstc.enabled true",
+          "setparam persist.rosen.astc.enabled true",
+          "setparam persist.astc.enable true"
+        ]
+      }
+    ]
+  },
+  "requires": []
+}

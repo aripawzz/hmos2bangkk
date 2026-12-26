@@ -1,0 +1,1 @@
+package android.net; public class ConnectivityManager { public static final int TYPE_WIFI = 1; public int registerNetworkProvider(NetworkProvider p) { return 0; } }

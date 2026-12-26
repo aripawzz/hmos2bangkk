@@ -1,0 +1,23 @@
+{
+  "name": "SD card and USB OTG storage_daemon disk_config",
+  "default": true,
+  "description": "Bind-mounts a Qualcomm bangkk disk_config over /system/etc/storage_daemon/disk_config so storage_daemon recognizes mmcblk1 (4784000.sdhci) and USB OTG (4e00000.ssusb) external volumes.",
+  "vendor_files": [
+    {
+      "src": "files/etc/sweet/disk_config",
+      "dst": "etc/sweet/disk_config",
+      "mode": "0644"
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "pre-init",
+        "cmds": [
+          "mount none /vendor/etc/sweet/disk_config /system/etc/storage_daemon/disk_config bind"
+        ]
+      }
+    ]
+  },
+  "requires": []
+}

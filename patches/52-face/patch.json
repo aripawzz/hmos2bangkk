@@ -1,0 +1,43 @@
+{
+  "name": "Face Unlock: Front-camera face recognition with live enrollment preview",
+  "default": true,
+  "requires": [
+    "46-pin-lock",
+    "47-camera"
+  ],
+  "description": "Implements OpenHarmony's face_auth HDI v2.0 using the front camera (lcam002) via sweet_camera_host's @sweetcam_face tap, with illumination-normalized HOG+DoG descriptors, live enrollment preview via FaceAuthService (SA 942) BeginCapture/EndCapture, strict front-only thresholds and centered ROI validation, and up to 2 enrolled faces (1 primary + 1 alternate appearance).",
+  "vendor_files": [
+    {
+      "src": "files/lib64/libface_auth_interface_service_2.0.z.so",
+      "dst": "lib64/libface_auth_interface_service_2.0.z.so",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "src": "files/lib64/libface_auth_driver.z.so",
+      "dst": "lib64/libface_auth_driver.z.so",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "src": "files/lib64/libface_auth_stub_2.0.z.so",
+      "dst": "lib64/libface_auth_stub_2.0.z.so",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0
+    }
+  ],
+  "init": {
+    "jobs": [
+      {
+        "name": "post-fs-data",
+        "cmds": [
+          "mkdir /data/vendor/face_auth 0777 root root",
+          "chmod 0777 /data/vendor/face_auth"
+        ]
+      }
+    ]
+  }
+}
